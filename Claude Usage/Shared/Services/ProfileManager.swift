@@ -115,9 +115,11 @@ class ProfileManager: ObservableObject {
         UsageHistoryService.shared.deleteHistory(for: id)
         LoggingService.shared.log("Successfully deleted usage history for profile: \(profileName)")
 
-        profiles.removeAll { $0.id == id }
+        // Clean up Keychain credentials for this profile
+        profileStore.deleteProfileCredentials(id)
+        LoggingService.shared.log("Deleted Keychain credentials for profile: \(profileName)")
 
-        // Credentials are deleted automatically with the profile
+        profiles.removeAll { $0.id == id }
 
         // Switch to first profile if deleted active
         if activeProfile?.id == id {
