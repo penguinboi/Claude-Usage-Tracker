@@ -30,9 +30,14 @@ class ProfileStore {
     // MARK: - Profile Management
 
     func saveProfiles(_ profiles: [Profile]) {
+        // Save credentials to Keychain per-profile (before encoding strips them)
+        for profile in profiles {
+            saveCredentialsToKeychain(profile)
+        }
+
         do {
             let encoder = JSONEncoder()
-            encoder.outputFormatting = .prettyPrinted // For debugging
+            encoder.outputFormatting = .prettyPrinted
             let data = try encoder.encode(profiles)
             defaults.set(data, forKey: Keys.profiles)
 
@@ -54,8 +59,32 @@ class ProfileStore {
         }
 
         do {
-            let profiles = try JSONDecoder().decode([Profile].self, from: data)
+            var profiles = try JSONDecoder().decode([Profile].self, from: data)
             LoggingService.shared.log("ProfileStore: Loaded \(profiles.count) profiles from storage")
+
+            // Check if any profiles have credentials in JSON (old format — needs migration)
+            var needsMigration = false
+            for profile in profiles {
+                if profile.claudeSessionKey != nil || profile.apiSessionKey != nil || profile.cliCredentialsJSON != nil {
+                    saveCredentialsToKeychain(profile)
+                    needsMigration = true
+                }
+            }
+
+            if needsMigration {
+                // Re-save to strip credentials from UserDefaults plist
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .prettyPrinted
+                let cleanData = try encoder.encode(profiles)
+                defaults.set(cleanData, forKey: Keys.profiles)
+                LoggingService.shared.log("ProfileStore: Migrated credentials from UserDefaults to Keychain")
+            }
+
+            // Load credentials from Keychain into each profile
+            for i in profiles.indices {
+                loadCredentialsFromKeychain(&profiles[i])
+            }
+
             return profiles
         } catch {
             LoggingService.shared.logStorageError("loadProfiles", error: error)
@@ -141,5 +170,57 @@ class ProfileStore {
             apiOrganizationId: profile.apiOrganizationId,
             cliCredentialsJSON: profile.cliCredentialsJSON
         )
+    }
+
+    // MARK: - Keychain Helpers
+
+    private func saveCredentialsToKeychain(_ profile: Profile) {
+        do {
+            // Save or delete each credential type based on whether it's nil
+            let sessionKey = ProfileCredentialKey(profileId: profile.id, credentialType: .claudeSessionKey)
+            if let value = profile.claudeSessionKey {
+                try keychainService.save(value, for: sessionKey)
+            } else {
+                try keychainService.delete(for: sessionKey)
+            }
+
+            let apiKey = ProfileCredentialKey(profileId: profile.id, credentialType: .apiSessionKey)
+            if let value = profile.apiSessionKey {
+                try keychainService.save(value, for: apiKey)
+            } else {
+                try keychainService.delete(for: apiKey)
+            }
+
+            let cliKey = ProfileCredentialKey(profileId: profile.id, credentialType: .cliCredentials)
+            if let value = profile.cliCredentialsJSON {
+                try keychainService.save(value, for: cliKey)
+            } else {
+                try keychainService.delete(for: cliKey)
+            }
+        } catch {
+            LoggingService.shared.logError("ProfileStore: Failed to save credentials to Keychain", error: error)
+        }
+    }
+
+    private func loadCredentialsFromKeychain(_ profile: inout Profile) {
+        do {
+            profile.claudeSessionKey = try keychainService.load(
+                for: ProfileCredentialKey(profileId: profile.id, credentialType: .claudeSessionKey))
+            profile.apiSessionKey = try keychainService.load(
+                for: ProfileCredentialKey(profileId: profile.id, credentialType: .apiSessionKey))
+            profile.cliCredentialsJSON = try keychainService.load(
+                for: ProfileCredentialKey(profileId: profile.id, credentialType: .cliCredentials))
+        } catch {
+            LoggingService.shared.logError("ProfileStore: Failed to load credentials from Keychain", error: error)
+        }
+    }
+
+    func deleteProfileCredentials(_ profileId: UUID) {
+        do {
+            try keychainService.deleteAllCredentials(for: profileId)
+            LoggingService.shared.log("ProfileStore: Deleted Keychain credentials for profile \(profileId)")
+        } catch {
+            LoggingService.shared.logError("ProfileStore: Failed to delete Keychain credentials", error: error)
+        }
     }
 }
