@@ -13,7 +13,7 @@ struct Profile: Codable, Identifiable, Equatable {
     let id: UUID
     var name: String
 
-    // MARK: - Credentials (stored directly in profile)
+    // MARK: - Credentials (stored in Keychain, not serialized to JSON)
     var claudeSessionKey: String?
     var organizationId: String?
     var apiSessionKey: String?
@@ -98,6 +98,67 @@ struct Profile: Codable, Identifiable, Equatable {
         self.isSelectedForDisplay = isSelectedForDisplay
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
+    }
+
+    // MARK: - Codable (credentials excluded from serialization, stored in Keychain)
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name
+        case claudeSessionKey, organizationId, apiSessionKey, apiOrganizationId, apiSessionKeyExpiry, cliCredentialsJSON
+        case hasCliAccount, cliAccountSyncedAt
+        case claudeUsage, apiUsage
+        case iconConfig
+        case refreshInterval, autoStartSessionEnabled, checkOverageLimitEnabled
+        case notificationSettings
+        case isSelectedForDisplay
+        case createdAt, lastUsedAt
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        // Credentials deliberately excluded — stored in Keychain per-profile
+        try container.encodeIfPresent(organizationId, forKey: .organizationId)
+        try container.encodeIfPresent(apiOrganizationId, forKey: .apiOrganizationId)
+        try container.encodeIfPresent(apiSessionKeyExpiry, forKey: .apiSessionKeyExpiry)
+        try container.encode(hasCliAccount, forKey: .hasCliAccount)
+        try container.encodeIfPresent(cliAccountSyncedAt, forKey: .cliAccountSyncedAt)
+        try container.encodeIfPresent(claudeUsage, forKey: .claudeUsage)
+        try container.encodeIfPresent(apiUsage, forKey: .apiUsage)
+        try container.encode(iconConfig, forKey: .iconConfig)
+        try container.encode(refreshInterval, forKey: .refreshInterval)
+        try container.encode(autoStartSessionEnabled, forKey: .autoStartSessionEnabled)
+        try container.encode(checkOverageLimitEnabled, forKey: .checkOverageLimitEnabled)
+        try container.encode(notificationSettings, forKey: .notificationSettings)
+        try container.encode(isSelectedForDisplay, forKey: .isSelectedForDisplay)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(lastUsedAt, forKey: .lastUsedAt)
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        // Read credentials if present (supports migration from old JSON format)
+        claudeSessionKey = try container.decodeIfPresent(String.self, forKey: .claudeSessionKey)
+        organizationId = try container.decodeIfPresent(String.self, forKey: .organizationId)
+        apiSessionKey = try container.decodeIfPresent(String.self, forKey: .apiSessionKey)
+        apiOrganizationId = try container.decodeIfPresent(String.self, forKey: .apiOrganizationId)
+        apiSessionKeyExpiry = try container.decodeIfPresent(Date.self, forKey: .apiSessionKeyExpiry)
+        cliCredentialsJSON = try container.decodeIfPresent(String.self, forKey: .cliCredentialsJSON)
+        hasCliAccount = try container.decodeIfPresent(Bool.self, forKey: .hasCliAccount) ?? false
+        cliAccountSyncedAt = try container.decodeIfPresent(Date.self, forKey: .cliAccountSyncedAt)
+        claudeUsage = try container.decodeIfPresent(ClaudeUsage.self, forKey: .claudeUsage)
+        apiUsage = try container.decodeIfPresent(APIUsage.self, forKey: .apiUsage)
+        iconConfig = try container.decodeIfPresent(MenuBarIconConfiguration.self, forKey: .iconConfig) ?? .default
+        refreshInterval = try container.decodeIfPresent(TimeInterval.self, forKey: .refreshInterval) ?? 30.0
+        autoStartSessionEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoStartSessionEnabled) ?? false
+        checkOverageLimitEnabled = try container.decodeIfPresent(Bool.self, forKey: .checkOverageLimitEnabled) ?? true
+        notificationSettings = try container.decodeIfPresent(NotificationSettings.self, forKey: .notificationSettings) ?? NotificationSettings()
+        isSelectedForDisplay = try container.decodeIfPresent(Bool.self, forKey: .isSelectedForDisplay) ?? true
+        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        lastUsedAt = try container.decodeIfPresent(Date.self, forKey: .lastUsedAt) ?? Date()
     }
 
     // MARK: - Computed Properties

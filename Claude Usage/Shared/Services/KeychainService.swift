@@ -164,6 +164,122 @@ class KeychainService {
         return status == errSecSuccess
     }
 
+    // MARK: - Per-Profile Credential Methods
+
+    func save(_ value: String, for key: ProfileCredentialKey) throws {
+        guard let data = value.data(using: .utf8) else {
+            throw KeychainError.invalidData
+        }
+
+        let updateQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: key.service,
+            kSecAttrAccount as String: key.account
+        ]
+
+        let attributes: [String: Any] = [
+            kSecValueData as String: data
+        ]
+
+        let updateStatus = SecItemUpdate(updateQuery as CFDictionary, attributes as CFDictionary)
+
+        if updateStatus == errSecSuccess {
+            return
+        }
+
+        if updateStatus == errSecItemNotFound {
+            var accessControlError: Unmanaged<CFError>?
+            guard let accessControl = SecAccessControlCreateWithFlags(
+                kCFAllocatorDefault,
+                kSecAttrAccessibleWhenUnlocked,
+                [],
+                &accessControlError
+            ) else {
+                throw KeychainError.saveFailed(status: errSecParam)
+            }
+
+            let addQuery: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: key.service,
+                kSecAttrAccount as String: key.account,
+                kSecValueData as String: data,
+                kSecAttrAccessControl as String: accessControl,
+                kSecAttrSynchronizable as String: false
+            ]
+
+            let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            if addStatus != errSecSuccess {
+                throw KeychainError.saveFailed(status: addStatus)
+            }
+        } else {
+            throw KeychainError.saveFailed(status: updateStatus)
+        }
+    }
+
+    func load(for key: ProfileCredentialKey) throws -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: key.service,
+            kSecAttrAccount as String: key.account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+        if status == errSecSuccess {
+            guard let data = result as? Data,
+                  let value = String(data: data, encoding: .utf8) else {
+                throw KeychainError.invalidData
+            }
+            return value
+        } else if status == errSecItemNotFound {
+            return nil
+        } else {
+            throw KeychainError.loadFailed(status: status)
+        }
+    }
+
+    func delete(for key: ProfileCredentialKey) throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: key.service,
+            kSecAttrAccount as String: key.account
+        ]
+
+        let status = SecItemDelete(query as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            throw KeychainError.deleteFailed(status: status)
+        }
+    }
+
+    func deleteAllCredentials(for profileId: UUID) throws {
+        for type in ProfileCredentialKey.CredentialType.allCases {
+            try delete(for: ProfileCredentialKey(profileId: profileId, credentialType: type))
+        }
+    }
+
+}
+
+/// Per-profile credential key for Keychain storage
+struct ProfileCredentialKey {
+    let profileId: UUID
+    let credentialType: CredentialType
+
+    enum CredentialType: String, CaseIterable {
+        case claudeSessionKey = "claude-session-key"
+        case apiSessionKey = "api-session-key"
+        case cliCredentials = "cli-credentials"
+    }
+
+    var service: String {
+        "com.claudeusagetracker.profile.\(profileId.uuidString).\(credentialType.rawValue)"
+    }
+
+    var account: String {
+        "profile-credential"
+    }
 }
 
 // MARK: - KeychainError
