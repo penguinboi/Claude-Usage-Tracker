@@ -105,7 +105,7 @@ struct Profile: Codable, Identifiable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, name
         case claudeSessionKey, organizationId, apiSessionKey, apiOrganizationId, apiSessionKeyExpiry, cliCredentialsJSON
-        case hasCliAccount, cliAccountSyncedAt
+        case hasCliAccount, cliAccountSyncedAt, oauthAccountJSON
         case claudeUsage, apiUsage
         case iconConfig
         case refreshInterval, autoStartSessionEnabled, checkOverageLimitEnabled
@@ -124,6 +124,8 @@ struct Profile: Codable, Identifiable, Equatable {
         try container.encodeIfPresent(apiSessionKeyExpiry, forKey: .apiSessionKeyExpiry)
         try container.encode(hasCliAccount, forKey: .hasCliAccount)
         try container.encodeIfPresent(cliAccountSyncedAt, forKey: .cliAccountSyncedAt)
+        // Account metadata (email/org/uuid), not a credential — safe to serialize
+        try container.encodeIfPresent(oauthAccountJSON, forKey: .oauthAccountJSON)
         try container.encodeIfPresent(claudeUsage, forKey: .claudeUsage)
         try container.encodeIfPresent(apiUsage, forKey: .apiUsage)
         try container.encode(iconConfig, forKey: .iconConfig)
@@ -149,6 +151,7 @@ struct Profile: Codable, Identifiable, Equatable {
         cliCredentialsJSON = try container.decodeIfPresent(String.self, forKey: .cliCredentialsJSON)
         hasCliAccount = try container.decodeIfPresent(Bool.self, forKey: .hasCliAccount) ?? false
         cliAccountSyncedAt = try container.decodeIfPresent(Date.self, forKey: .cliAccountSyncedAt)
+        oauthAccountJSON = try container.decodeIfPresent(String.self, forKey: .oauthAccountJSON)
         claudeUsage = try container.decodeIfPresent(ClaudeUsage.self, forKey: .claudeUsage)
         apiUsage = try container.decodeIfPresent(APIUsage.self, forKey: .apiUsage)
         iconConfig = try container.decodeIfPresent(MenuBarIconConfiguration.self, forKey: .iconConfig) ?? .default
